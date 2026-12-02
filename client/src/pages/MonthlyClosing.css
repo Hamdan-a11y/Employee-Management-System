@@ -282,14 +282,6 @@
   border-color: #cbd5e1;
 }
 
-.checklist-item.has-pending {
-  border-left: 4px solid #eab308;
-}
-
-.checklist-item.clean {
-  border-left: 4px solid #22c55e;
-}
-
 .checklist-item-info {
   flex: 1;
 }

@@ -197,11 +197,6 @@
 
 .notif-page-item.is-unread {
   background-color: #f8fafc;
-  border-left: 4px solid #0284c7;
-}
-
-.notif-page-item.is-read {
-  border-left: 4px solid #cbd5e1;
 }
 
 .notif-page-item.has-link {

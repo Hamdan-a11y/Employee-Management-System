@@ -1260,27 +1260,6 @@
   flex-direction: column;
   gap: 4px;
   border-radius: var(--radius-lg);
-  border-left: 4px solid var(--border-color);
-}
-
-.att-metric-card.metric-present {
-  border-left-color: #10b981;
-}
-
-.att-metric-card.metric-late {
-  border-left-color: #f59e0b;
-}
-
-.att-metric-card.metric-absent {
-  border-left-color: #ef4444;
-}
-
-.att-metric-card.metric-leave {
-  border-left-color: #8b5cf6;
-}
-
-.att-metric-card.metric-holiday {
-  border-left-color: #6366f1;
 }
 
 .att-metric-label {

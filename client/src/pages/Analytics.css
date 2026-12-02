@@ -1600,32 +1600,26 @@
 }
 
 .cell-present {
-  border-left: 4px solid #10b981;
   background-color: #f0fdf4;
 }
 
 .cell-late {
-  border-left: 4px solid #f59e0b;
   background-color: #fffbeb;
 }
 
 .cell-absent {
-  border-left: 4px solid #f43f5e;
   background-color: #fff1f2;
 }
 
 .cell-leave {
-  border-left: 4px solid #a855f7;
   background-color: #faf5ff;
 }
 
 .cell-holiday {
-  border-left: 4px solid #0284c7;
   background-color: #f0f9ff;
 }
 
 .cell-weekend {
-  border-left: 4px solid #cbd5e1;
   background-color: #f8fafc;
 }
 
