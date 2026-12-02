@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import api from '../services/api';
 import {
   LayoutDashboard,
   Users,
@@ -63,6 +64,18 @@ const Sidebar = () => {
   }, [location.pathname]);
 
   const isAdmin = authIsAdmin !== undefined ? authIsAdmin : user?.role === 'admin';
+  const [failedJobsCount, setFailedJobsCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+    api.get('/jobs/definitions')
+      .then((res) => {
+        if (active) setFailedJobsCount(Number(res.data?.failedLast24h || 0));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [isAdmin, location.pathname]);
   const isEmployee = authIsEmployee !== undefined ? authIsEmployee : user?.role === 'employee';
   const isHR = user?.role === 'hr_manager';
   const isDeptManager = user?.role === 'department_manager';
@@ -174,7 +187,7 @@ const Sidebar = () => {
     // System
     const systemItems = [];
     if (isAdmin) {
-      systemItems.push({ to: '/admin/jobs', label: 'Background Jobs', icon: Cpu });
+      systemItems.push({ to: '/admin/jobs', label: 'Background Jobs', icon: Cpu, badge: failedJobsCount });
       systemItems.push({ to: '/employees/deleted', label: 'Deleted Archive', icon: Archive });
     }
     if (isAdmin || (isHR && hasPerm('audit.view'))) {
@@ -192,7 +205,7 @@ const Sidebar = () => {
     groups.push({ id: 'security', label: 'Security', items: securityItems });
 
     return groups;
-  }, [can, isEmployee, isAdmin, isHR, isDeptManager, user]);
+  }, [can, isEmployee, isAdmin, isHR, isDeptManager, user, failedJobsCount]);
 
   const activeGroupId = useMemo(() => {
     for (const group of navGroups) {
@@ -362,6 +375,11 @@ const Sidebar = () => {
                           >
                             <Icon size={18} className="sidebar-nav-icon" />
                             <span className="sidebar-nav-label">{item.label}</span>
+                            {item.badge > 0 && (
+                              <span className="sidebar-nav-badge" title={`${item.badge} failed job run(s) in last 24h`}>
+                                {item.badge}
+                              </span>
+                            )}
                           </NavLink>
                         );
                       })}

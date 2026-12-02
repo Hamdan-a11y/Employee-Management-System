@@ -983,3 +983,51 @@
   color: #991b1b;
   font-size: 0.8125rem;
 }
+
+
+/* Phase 3: Pause/Resume & Next Run */
+.job-card-paused {
+  opacity: 0.85;
+  background: var(--bg-page);
+}
+
+.job-paused-pill {
+  padding: 2px 7px;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: #f1f5f9;
+  color: var(--text-secondary, #475569);
+  border: 1px solid var(--border-color);
+}
+
+.job-next-run {
+  font-size: 0.72rem;
+  color: var(--text-secondary, #475569);
+  cursor: help;
+}
+
+.job-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-pause-job {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-page);
+  color: var(--text-secondary, #475569);
+  border: 1px solid var(--border-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-pause-job:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}

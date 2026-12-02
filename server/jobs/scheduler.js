@@ -1,5 +1,5 @@
 const cron = require('node-cron');
-const { getKarachiDate } = require('./runner');
+const { getKarachiDate, isJobEnabled } = require('./runner');
 const { markAbsentJob } = require('./markAbsent');
 const { missingCheckoutJob } = require('./missingCheckout');
 const { checkinReminderJob } = require('./checkinReminder');
@@ -68,6 +68,10 @@ function initializeScheduler() {
   // 1. mark_absent: every 30 minutes
   cron.schedule('*/30 * * * *', async () => {
     try {
+      if (!(await isJobEnabled('mark_absent'))) {
+        console.log('[Scheduler] mark_absent skipped: paused');
+        return;
+      }
       await markAbsentJob();
     } catch (err) {
       console.error('[Cron] mark_absent trigger failed:', err.message);
@@ -77,6 +81,10 @@ function initializeScheduler() {
   // 2. missing_checkout: hourly at minute 15
   cron.schedule('15 * * * *', async () => {
     try {
+      if (!(await isJobEnabled('missing_checkout'))) {
+        console.log('[Scheduler] missing_checkout skipped: paused');
+        return;
+      }
       await missingCheckoutJob();
     } catch (err) {
       console.error('[Cron] missing_checkout trigger failed:', err.message);
@@ -86,6 +94,10 @@ function initializeScheduler() {
   // 3. checkin_reminder: every 15 minutes
   cron.schedule('*/15 * * * *', async () => {
     try {
+      if (!(await isJobEnabled('checkin_reminder'))) {
+        console.log('[Scheduler] checkin_reminder skipped: paused');
+        return;
+      }
       await checkinReminderJob();
     } catch (err) {
       console.error('[Cron] checkin_reminder trigger failed:', err.message);
@@ -95,6 +107,10 @@ function initializeScheduler() {
   // 4. daily_summary: every night at 23:50
   cron.schedule('50 23 * * *', async () => {
     try {
+      if (!(await isJobEnabled('daily_summary'))) {
+        console.log('[Scheduler] daily_summary skipped: paused');
+        return;
+      }
       await dailySummaryJob();
     } catch (err) {
       console.error('[Cron] daily_summary trigger failed:', err.message);
@@ -104,6 +120,10 @@ function initializeScheduler() {
   // 5. monthly_report: 1st day of month at 01:00 AM
   cron.schedule('0 1 1 * *', async () => {
     try {
+      if (!(await isJobEnabled('monthly_report'))) {
+        console.log('[Scheduler] monthly_report skipped: paused');
+        return;
+      }
       await monthlyReportJob();
     } catch (err) {
       console.error('[Cron] monthly_report trigger failed:', err.message);
@@ -113,6 +133,10 @@ function initializeScheduler() {
   // 6. cleanup: daily at 02:00 AM
   cron.schedule('0 2 * * *', async () => {
     try {
+      if (!(await isJobEnabled('cleanup'))) {
+        console.log('[Scheduler] cleanup skipped: paused');
+        return;
+      }
       await cleanupJob();
     } catch (err) {
       console.error('[Cron] cleanup trigger failed:', err.message);

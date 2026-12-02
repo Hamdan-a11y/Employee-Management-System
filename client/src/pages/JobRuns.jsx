@@ -1,11 +1,12 @@
-import { useState, useEffect, useCallback, useMemo, Fragment } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import Sidebar from '../components/Sidebar';
 import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
 import {
   Play,
+  Pause,
   CheckCircle2,
   XCircle,
   AlertCircle,
@@ -164,6 +165,8 @@ const JobRuns = () => {
   const { isAdmin } = useAuth();
   const { success, error: notifyError } = useNotification();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const toggleInFlightRef = useRef(false);
 
   // State: Job definitions & Run Logs
   const [definitions, setDefinitions] = useState([]);
@@ -196,6 +199,7 @@ const JobRuns = () => {
   const [runForce, setRunForce] = useState(false);
   const [submittingRun, setSubmittingRun] = useState(false);
   const [runModalError, setRunModalError] = useState('');
+  const [togglingJob, setTogglingJob] = useState('');
 
   // Sync filters to URL query string
   useEffect(() => {
@@ -473,6 +477,49 @@ const JobRuns = () => {
     setExpandedRunIds((prev) => ({ ...prev, [runId]: !prev[runId] }));
   };
 
+  const handleToggleJob = async (def, e) => {
+    if (e) e.stopPropagation();
+    if (toggleInFlightRef.current) return;
+
+    toggleInFlightRef.current = true;
+    const prevDefs = definitions;
+    const optimisticEnabled = def.enabled === false;
+
+    setTogglingJob(def.name);
+    setDefinitions((prev) =>
+      prev.map((d) =>
+        d.name === def.name ? { ...d, enabled: optimisticEnabled } : d
+      )
+    );
+
+    try {
+      const res = await api.patch(`/jobs/${def.name}/toggle`);
+      const { enabled, next_run_at, message } = res.data || {};
+      setDefinitions((prev) =>
+        prev.map((d) =>
+          d.name === def.name
+            ? {
+                ...d,
+                enabled: typeof enabled === 'boolean' ? enabled : optimisticEnabled,
+                next_run_at: next_run_at ?? d.next_run_at,
+              }
+            : d
+        )
+      );
+      success(message || `${def.label} ${optimisticEnabled ? 'resumed' : 'paused'}.`);
+    } catch (err) {
+      setDefinitions(prevDefs);
+      if (err.response?.status === 401) {
+        navigate('/login', { replace: true });
+        return;
+      }
+      notifyError(err.response?.data?.message || `Failed to toggle ${def.label}.`);
+    } finally {
+      toggleInFlightRef.current = false;
+      setTogglingJob('');
+    }
+  };
+
   if (!isAdmin) {
     return (
       <div className="app-container">
@@ -565,21 +612,25 @@ const JobRuns = () => {
             definitions.map((def) => {
               const latest = latestRunByJob[def.name];
               const latestStatus = (latest?.status || '').toLowerCase();
-              const dotClass = latestStatus === 'success'
-                ? 'dot-success'
-                : latestStatus === 'failed'
-                  ? 'dot-failed'
-                  : latestStatus === 'running'
-                    ? 'dot-running'
-                    : 'dot-idle';
+              const isPaused = def.enabled === false;
+              const dotClass = isPaused
+                ? 'dot-idle'
+                : latestStatus === 'success'
+                  ? 'dot-success'
+                  : latestStatus === 'failed'
+                    ? 'dot-failed'
+                    : latestStatus === 'running'
+                      ? 'dot-running'
+                      : 'dot-idle';
 
               return (
-                <div key={def.name} className="job-card">
+                <div key={def.name} className={`job-card ${isPaused ? 'job-card-paused' : ''}`}>
                   <div className="job-card-body">
                     <div className="job-card-header-stack">
                       <div className="job-card-title-row">
                         <span className={`job-status-dot ${dotClass}`} aria-hidden="true" />
                         <h3 className="job-card-title">{def.label}</h3>
+                        {isPaused && <span className="job-paused-pill">Paused</span>}
                       </div>
                       <div className="job-card-meta-row">
                         <span className="job-card-name">{def.name}</span>
@@ -610,23 +661,42 @@ const JobRuns = () => {
                       ) : (
                         <span className="job-last-time">No runs in current view</span>
                       )}
+                      {def.next_run_at && !isPaused && (
+                        <span className="job-next-run" title={formatFullPKTTooltip(def.next_run_at)}>
+                          Next: {formatStartedAtPKT(def.next_run_at, nowMs)}
+                        </span>
+                      )}
                     </div>
 
-                    <button
-                      type="button"
-                      className="btn-run-job-outline"
-                      aria-label={`Run ${def.label} now`}
-                      disabled={submittingRun && selectedJobToRun?.name === def.name}
-                      onClick={() => {
-                        setSelectedJobToRun(def);
-                        setRunDate(new Date().toISOString().split('T')[0]);
-                        setRunForce(false);
-                        setRunModalError('');
-                      }}
-                    >
-                      <Play size={12} aria-hidden="true" />
-                      <span>Run Now</span>
-                    </button>
+                    <div className="job-card-actions">
+                      <button
+                        type="button"
+                        className="btn-pause-job"
+                        disabled={togglingJob === def.name}
+                        aria-label={`${isPaused ? 'Resume' : 'Pause'} ${def.label}`}
+                        onClick={(e) => handleToggleJob(def, e)}
+                      >
+                        {isPaused ? <Play size={12} aria-hidden="true" /> : <Pause size={12} aria-hidden="true" />}
+                        <span>{togglingJob === def.name ? 'Saving...' : isPaused ? 'Resume' : 'Pause'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn-run-job-outline"
+                        aria-label={`Run ${def.label} now`}
+                        title={isPaused ? 'Resume this job before running it manually' : `Run ${def.label} now`}
+                        disabled={isPaused || (submittingRun && selectedJobToRun?.name === def.name)}
+                        onClick={() => {
+                          setSelectedJobToRun(def);
+                          setRunDate(new Date().toISOString().split('T')[0]);
+                          setRunForce(false);
+                          setRunModalError('');
+                        }}
+                      >
+                        <Play size={12} aria-hidden="true" />
+                        <span>Run Now</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -967,6 +1037,14 @@ const JobRuns = () => {
                                   <CopyRunKeyButton runKey={run.run_key} />
                                   <span className="jobs-meta-label" style={{ marginLeft: 12 }}>Technical Key</span>
                                   <code className="jobs-run-key-code">{run.job_name}</code>
+                                  {run.trigger_type && (
+                                    <>
+                                      <span className="jobs-meta-label" style={{ marginLeft: 12 }}>Trigger</span>
+                                      <code className="jobs-run-key-code">
+                                        {run.trigger_type}{run.triggered_by_name ? ` (${run.triggered_by_name})` : ''}
+                                      </code>
+                                    </>
+                                  )}
                                 </div>
 
                                 {run.error && (
