@@ -10,6 +10,7 @@ const logger = require('./utils/logger');
 const { allowedOrigins, isAllowedOrigin } = require('./utils/corsOrigins');
 const { apiLimiter, authLimiter, loginLimiter } = require('./middleware/rateLimiter');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
+const { ensureAppSchema } = require('./utils/ensureSchema');
 
 const authRoutes = require('./routes/auth');
 const dashboardRoutes = require('./routes/dashboard');
@@ -137,6 +138,20 @@ app.use('/api/', apiLimiter);
 // Authentication rate limiter for sensitive endpoints
 app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth/register', authLimiter);
+
+// Ensure required schema tables/columns exist in non-test environments
+if (!config.isTest) {
+  app.use('/api', async (req, res, next) => {
+    if (req.path === '/health') return next();
+    try {
+      await ensureAppSchema();
+      next();
+    } catch (err) {
+      logger.error('Failed to ensure database schema', { error: err.message });
+      next(err);
+    }
+  });
+}
 
 // API Routes
 app.use('/api/auth', authRoutes);
