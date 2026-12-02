@@ -31,7 +31,27 @@ async function migrateSecurity() {
     await pool.query('ALTER TABLE users ADD COLUMN disabled_at DATETIME NULL');
   }
 
-  // 2. refresh_tokens: family_id, device_id, ip, user_agent, revoked_at, replaced_by
+  // 2. refresh_tokens: ensure table & columns (family_id, device_id, ip, user_agent, revoked_at, replaced_by)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS refresh_tokens (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      token_hash VARCHAR(64) NOT NULL,
+      family_id VARCHAR(64) NOT NULL DEFAULT '',
+      device_id VARCHAR(64) NULL,
+      ip VARCHAR(45) NULL,
+      user_agent VARCHAR(512) NULL,
+      expires_at DATETIME NOT NULL,
+      revoked_at DATETIME NULL,
+      replaced_by INT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      INDEX idx_refresh_token_hash (token_hash),
+      INDEX idx_refresh_user (user_id),
+      INDEX idx_refresh_family (family_id)
+    )
+  `);
+
   if (!(await columnExists('refresh_tokens', 'family_id'))) {
     await pool.query("ALTER TABLE refresh_tokens ADD COLUMN family_id VARCHAR(64) NOT NULL DEFAULT ''");
   }
@@ -82,4 +102,16 @@ if (require.main === module) {
     });
 }
 
-module.exports = { migrateSecurity };
+let securitySchemaPromise = null;
+
+function ensureSecuritySchema() {
+  if (!securitySchemaPromise) {
+    securitySchemaPromise = migrateSecurity().catch((err) => {
+      securitySchemaPromise = null;
+      throw err;
+    });
+  }
+  return securitySchemaPromise;
+}
+
+module.exports = { migrateSecurity, ensureSecuritySchema };

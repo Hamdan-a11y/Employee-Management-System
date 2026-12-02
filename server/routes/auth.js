@@ -23,6 +23,7 @@ const {
   logSecurityEvent,
   checkAndNotifyNewDevice,
 } = require('../services/securityService');
+const { ensureSecuritySchema } = require('../migrate_security');
 
 // Rate limiter for password reset requests: 5 per IP and 3 per Email per 15 minutes
 const passwordResetLimiter = createPasswordResetLimiter({
@@ -57,6 +58,7 @@ const validatePassword = (password) => {
  * and sets them as secure HttpOnly cookies.
  */
 const issueAuthSession = async (user, req, res, { familyId = null, checkNewDevice = false } = {}) => {
+  await ensureSecuritySchema();
   const userId = user.user_id || user.id;
   const userRole = user.role || 'employee';
   let employeeId = user.employee_id || null;
@@ -265,6 +267,7 @@ router.post('/login', async (req, res) => {
       },
     });
   } catch (error) {
+    console.error('[Auth Login Error]', error);
     res.status(500).json({ message: 'Server error during login.' });
   }
 });
