@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import api from '../services/api';
+import api, { SERVER_BASE_URL } from '../services/api';
 import Sidebar from '../components/Sidebar';
 import {
   User,
@@ -36,8 +36,6 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
 import './EmployeeProfile.css';
-
-const SERVER_BASE_URL = 'http://localhost:5000';
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_SIZE_BYTES = 2 * 1024 * 1024; // 2MB

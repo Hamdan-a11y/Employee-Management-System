@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../services/api';
+import api, { SERVER_BASE_URL } from '../services/api';
 import Sidebar from '../components/Sidebar';
 import { useNotification } from '../context/NotificationContext';
 import {
@@ -19,10 +19,6 @@ import {
   FileText
 } from 'lucide-react';
 import './DeletedEmployees.css';
-
-const SERVER_BASE_URL = import.meta.env.VITE_API_URL
-  ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '')
-  : 'http://localhost:5000';
 
 const DeletedEmployees = () => {
   const { success, error: notifyError } = useNotification();

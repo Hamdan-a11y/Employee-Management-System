@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
-import api from '../services/api';
+import api, { SERVER_BASE_URL } from '../services/api';
 import Sidebar from '../components/Sidebar';
 import ImportModal from '../components/ImportModal';
 import DateRangePicker from '../components/DateRangePicker';
@@ -726,7 +726,7 @@ const EmployeeList = () => {
                 ) : (
                   employees.map((emp) => {
                     const avatarSrc = emp.avatar_url
-                      ? (emp.avatar_url.startsWith('http') ? emp.avatar_url : `http://localhost:5000${emp.avatar_url}`)
+                      ? (emp.avatar_url.startsWith('http') ? emp.avatar_url : `${SERVER_BASE_URL}${emp.avatar_url}`)
                       : null;
                     const initials = emp.name
                       ? emp.name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
