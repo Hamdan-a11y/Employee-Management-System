@@ -3,7 +3,24 @@ const router = express.Router();
 const fs = require('fs');
 const path = require('path');
 const pool = require('../db');
-const { authenticateToken, requireAdmin } = require('../middleware/auth');
+const { authenticateToken, requireAdmin, requireRole } = require('../middleware/auth');
+const requireAdminOrHR = requireRole('admin', 'hr_manager');
+
+let _archiveMetaColsSupported = null;
+async function hasArchiveMetadataColumns() {
+  if (_archiveMetaColsSupported !== null) return _archiveMetaColsSupported;
+  try {
+    const [cols] = await pool.query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'employees'
+         AND COLUMN_NAME IN ('deleted_by', 'delete_reason', 'purge_at')`
+    );
+    _archiveMetaColsSupported = cols.length === 3;
+  } catch {
+    _archiveMetaColsSupported = false;
+  }
+  return _archiveMetaColsSupported;
+}
 const { requirePermission, verifyDepartmentAccess } = require('../middleware/rbac');
 const multer = require('multer');
 const { logAudit } = require('../services/auditLogger');
@@ -351,10 +368,11 @@ router.get('/', async (req, res) => {
   }
 });
 
-// --- GET /api/employees/deleted - List soft-deleted employees archive (Admin only) ---
-router.get('/deleted', requireAdmin, async (req, res) => {
+// --- GET /api/employees/deleted - List soft-deleted employees archive (Admin & HR Manager) ---
+router.get('/deleted', requireAdminOrHR, async (req, res) => {
   try {
     const { search, department_id } = req.query;
+    const hasMeta = await hasArchiveMetadataColumns();
 
     let query = `
       SELECT 
@@ -370,6 +388,7 @@ router.get('/deleted', requireAdmin, async (req, res) => {
         e.created_at, 
         e.updated_at,
         e.deleted_at
+        ${hasMeta ? ', e.deleted_by, e.delete_reason, e.purge_at' : ''}
       FROM employees e
       LEFT JOIN departments d ON e.department_id = d.id
       WHERE e.deleted_at IS NOT NULL
@@ -1370,8 +1389,8 @@ router.put('/:id', requirePermission('employee.update'), async (req, res) => {
   }
 });
 
-// --- PATCH /api/employees/:id/restore - Restore soft-deleted employee (Admin only) ---
-router.patch('/:id/restore', requireAdmin, async (req, res) => {
+// --- PATCH /api/employees/:id/restore - Restore soft-deleted employee (Admin & HR Manager) ---
+router.patch('/:id/restore', requireAdminOrHR, async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -1402,11 +1421,19 @@ router.patch('/:id/restore', requireAdmin, async (req, res) => {
       });
     }
 
+    const hasMeta = await hasArchiveMetadataColumns();
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
 
-      await connection.query('UPDATE employees SET deleted_at = NULL WHERE id = ?', [id]);
+      if (hasMeta) {
+        await connection.query(
+          'UPDATE employees SET deleted_at = NULL, deleted_by = NULL, delete_reason = NULL, purge_at = NULL WHERE id = ?',
+          [id]
+        );
+      } else {
+        await connection.query('UPDATE employees SET deleted_at = NULL WHERE id = ?', [id]);
+      }
 
       await logAudit({
         connection,
@@ -1461,6 +1488,10 @@ router.delete('/:id', requirePermission('employee.delete'), async (req, res) => 
     }
 
     const employeeName = empRows[0].name;
+    const rawReason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    const rawNote = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+    const combinedReason = [rawReason, rawNote].filter(Boolean).join(' — ').slice(0, 255) || null;
+    const hasMeta = await hasArchiveMetadataColumns();
 
     // Perform soft deletion: set deleted_at to current timestamp.
     // Records, documents, avatars, and audit logs are safely preserved.
@@ -1468,7 +1499,14 @@ router.delete('/:id', requirePermission('employee.delete'), async (req, res) => 
     try {
       await connection.beginTransaction();
 
-      await connection.query('UPDATE employees SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
+      if (hasMeta) {
+        await connection.query(
+          'UPDATE employees SET deleted_at = CURRENT_TIMESTAMP, deleted_by = ?, delete_reason = ?, purge_at = DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 90 DAY) WHERE id = ?',
+          [req.user?.id || null, combinedReason, id]
+        );
+      } else {
+        await connection.query('UPDATE employees SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?', [id]);
+      }
 
       await logAudit({
         connection,
@@ -1477,7 +1515,9 @@ router.delete('/:id', requirePermission('employee.delete'), async (req, res) => 
         entityType: 'EMPLOYEE',
         entityId: id,
         employeeName,
-        details: `Soft-deleted employee #${id} (${employeeName})`
+        details: combinedReason
+          ? `Soft-deleted employee #${id} (${employeeName}) — Reason: ${combinedReason}`
+          : `Soft-deleted employee #${id} (${employeeName})`
       });
 
       await connection.commit();
@@ -1501,6 +1541,84 @@ router.delete('/:id', requirePermission('employee.delete'), async (req, res) => 
     });
   } catch (error) {
     res.status(500).json({ message: 'Failed to delete employee.', error: error.message });
+  }
+});
+
+// --- POST /api/employees/:id/reveal-contact - Audit log for viewing masked contact details (Admin & HR Manager) ---
+router.post('/:id/reveal-contact', requireAdminOrHR, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [empRows] = await pool.query(
+      'SELECT id, name, deleted_at FROM employees WHERE id = ?',
+      [id]
+    );
+    if (empRows.length === 0) {
+      return res.status(404).json({ message: 'Employee not found.' });
+    }
+    if (!empRows[0].deleted_at) {
+      return res.status(400).json({ message: 'Employee is not archived.' });
+    }
+
+    await logAudit({
+      req,
+      action: 'UPDATE',
+      entityType: 'EMPLOYEE',
+      entityId: id,
+      employeeName: empRows[0].name,
+      details: `Viewed revealed contact details for archived employee #${id} (${empRows[0].name})`,
+    });
+
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to log contact reveal.', error: error.message });
+  }
+});
+
+// --- DELETE /api/employees/:id/permanent - Permanently delete an archived employee (Admin only) ---
+router.delete('/:id/permanent', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [empRows] = await pool.query(
+      'SELECT id, name, email, deleted_at FROM employees WHERE id = ?',
+      [id]
+    );
+    if (empRows.length === 0) {
+      return res.status(404).json({ message: 'Employee not found.' });
+    }
+    if (!empRows[0].deleted_at) {
+      return res.status(400).json({ message: 'Employee must be soft-deleted before permanent deletion.' });
+    }
+
+    const employeeName = empRows[0].name;
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+
+      await logAudit({
+        connection,
+        req,
+        action: 'DELETE',
+        entityType: 'EMPLOYEE',
+        entityId: id,
+        employeeName,
+        details: `Permanently deleted archived employee #${id} (${employeeName}, ${empRows[0].email})`,
+      });
+
+      await connection.query('DELETE FROM employees WHERE id = ?', [id]);
+      await connection.commit();
+    } catch (txErr) {
+      if (connection) await connection.rollback();
+      throw txErr;
+    } finally {
+      if (connection) connection.release();
+    }
+
+    res.json({
+      message: `Employee "${employeeName}" permanently deleted.`,
+      employeeId: Number(id),
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to permanently delete employee.', error: error.message });
   }
 });
 

@@ -80,6 +80,8 @@ const EmployeeList = () => {
 
   // Modal & action state
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteNote, setDeleteNote] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -261,9 +263,16 @@ const EmployeeList = () => {
     if (!deleteTarget) return;
     try {
       setDeleting(true);
-      await api.delete(`/employees/${deleteTarget.id}`);
+      await api.delete(`/employees/${deleteTarget.id}`, {
+        data: {
+          reason: deleteReason || undefined,
+          note: deleteNote.trim() || undefined,
+        },
+      });
       success(`Employee "${deleteTarget.name}" moved to deleted archive.`);
       setDeleteTarget(null);
+      setDeleteReason('');
+      setDeleteNote('');
       fetchEmployees();
     } catch (err) {
       const msg = err.response?.data?.message || 'Failed to delete employee.';
@@ -955,11 +964,47 @@ const EmployeeList = () => {
                 Are you sure you want to remove <strong>{deleteTarget.name}</strong> ({deleteTarget.email}) from the active directory? Their records, documents, and history will be safely preserved in the Deleted Archive.
               </p>
 
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  <span>Reason (optional)</span>
+                  <select
+                    value={deleteReason}
+                    onChange={(e) => setDeleteReason(e.target.value)}
+                    disabled={deleting}
+                    style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '0.875rem', background: 'var(--bg-surface)' }}
+                  >
+                    <option value="">Select a reason...</option>
+                    <option value="Resignation">Resignation</option>
+                    <option value="Termination">Termination</option>
+                    <option value="Contract ended">Contract ended</option>
+                    <option value="Duplicate record">Duplicate record</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </label>
+
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  <span>Note (optional)</span>
+                  <input
+                    type="text"
+                    value={deleteNote}
+                    onChange={(e) => setDeleteNote(e.target.value)}
+                    disabled={deleting}
+                    placeholder="Add optional context..."
+                    maxLength={180}
+                    style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '0.875rem', background: 'var(--bg-surface)' }}
+                  />
+                </label>
+              </div>
+
               <div className="modal-actions">
                 <button
                   type="button"
                   disabled={deleting}
-                  onClick={() => setDeleteTarget(null)}
+                  onClick={() => {
+                    setDeleteTarget(null);
+                    setDeleteReason('');
+                    setDeleteNote('');
+                  }}
                   className="btn btn-secondary"
                 >
                   Cancel
