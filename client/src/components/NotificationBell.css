@@ -85,17 +85,23 @@
    - Bold title, descriptive message, tabular timestamp (YYYY-MM-DD HH:mm:ss)
    ========================================================================== */
 
+.notif-backdrop {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  z-index: 900;
+}
+
 .notif-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
+  position: fixed;
   width: 380px;
   max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
   background-color: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
-  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
-  z-index: 1000;
+  box-shadow: 0 16px 32px -8px rgba(15, 23, 42, 0.14), 0 8px 14px -6px rgba(15, 23, 42, 0.06);
+  z-index: 910;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -103,12 +109,21 @@
   animation: notifDropdown 160ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 639px) {
+  .notif-backdrop {
+    background: rgba(15, 23, 42, 0.25);
+  }
+
   .notif-popover {
-    left: auto;
+    top: auto !important;
+    left: 0 !important;
     right: 0;
-    transform-origin: top right;
-    width: 340px;
+    bottom: 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 85dvh;
+    border-radius: 14px 14px 0 0;
+    transform-origin: bottom center;
   }
 }
 
@@ -130,6 +145,7 @@
   justify-content: space-between;
   padding: 16px 18px 12px;
   background-color: #ffffff;
+  flex-shrink: 0;
 }
 
 .notif-header-title {
@@ -164,10 +180,12 @@
 .notif-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 0 18px 14px;
   background-color: #ffffff;
   border-bottom: 1px solid #f1f5f9;
+  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 /* Segmented Pill Toggle: [ Unread | All ] */
@@ -255,7 +273,8 @@
 
 /* --- Notifications List --- */
 .notif-list {
-  max-height: 380px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -338,6 +357,10 @@
   line-height: 1.45;
   margin: 0 0 6px 0;
   word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .notif-item-time {
@@ -467,6 +490,7 @@
   border-bottom-left-radius: 12px;
   border-bottom-right-radius: 12px;
   text-align: center;
+  flex-shrink: 0;
 }
 
 .notif-view-all-link {
