@@ -74,6 +74,13 @@ body {
   background-color: var(--bg-page);
 }
 
+.app-container > main.page-shell {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: var(--space-4);
+}
+
 @media (min-width: 769px) {
   .app-container {
     flex-direction: row;
@@ -83,6 +90,10 @@ body {
   .app-container > main {
     flex: 1;
     min-width: 0;
+  }
+
+  .app-container > main.page-shell {
+    padding: 24px 28px;
   }
 }
 

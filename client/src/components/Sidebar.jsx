@@ -1,12 +1,12 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { 
-  LayoutDashboard, 
-  Users, 
-  Building2, 
-  LogOut, 
-  Menu, 
+import {
+  LayoutDashboard,
+  Users,
+  Building2,
+  LogOut,
+  Menu,
   X,
   Briefcase,
   History,
@@ -28,7 +28,9 @@ import {
   ShieldAlert,
   Laptop,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import NotificationBell from './NotificationBell';
 import './Sidebar.css';
@@ -43,6 +45,7 @@ const Sidebar = () => {
   const location = useLocation();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isDesktopCollapsed, setIsDesktopCollapsed] = useState(savedDesktopCollapsed);
+  const [closedGroups, setClosedGroups] = useState({});
   const navContainerRef = useRef(null);
 
   const toggleDesktopSidebar = () => {
@@ -64,12 +67,6 @@ const Sidebar = () => {
   const isHR = user?.role === 'hr_manager';
   const isDeptManager = user?.role === 'department_manager';
 
-  const checkPerm = (perm) => {
-    if (typeof can === 'function') return can(perm);
-    if (user?.role === 'admin') return true;
-    return Array.isArray(user?.permissions) && user.permissions.includes(perm);
-  };
-
   const getRoleBadge = (role) => {
     switch (role) {
       case 'admin':
@@ -84,12 +81,6 @@ const Sidebar = () => {
   };
   const roleBadge = getRoleBadge(user?.role);
 
-  // Close mobile drawer when route changes
-  useEffect(() => {
-    setIsMobileOpen(false);
-  }, [location.pathname]);
-
-  // Handle escape key to close mobile drawer
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && isMobileOpen) {
@@ -100,7 +91,6 @@ const Sidebar = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isMobileOpen]);
 
-  // Prevent background scrolling when mobile drawer is open
   useEffect(() => {
     if (isMobileOpen) {
       document.body.style.overflow = 'hidden';
@@ -117,153 +107,109 @@ const Sidebar = () => {
     navigate('/login');
   };
 
-  const navItems = [
-    {
-      to: '/dashboard',
-      label: 'Dashboard',
-      icon: LayoutDashboard,
-    },
-  ];
+  const navGroups = useMemo(() => {
+    const hasPerm = (perm) => {
+      if (typeof can === 'function') return can(perm);
+      if (user?.role === 'admin') return true;
+      return Array.isArray(user?.permissions) && user.permissions.includes(perm);
+    };
+    const groups = [];
 
-  if (!isEmployee && (isAdmin || checkPerm('department.view'))) {
-    navItems.push({
-      to: '/departments',
-      label: 'Departments',
-      icon: Building2,
+    // Overview
+    groups.push({
+      id: 'overview',
+      label: 'Overview',
+      items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }],
     });
-  }
 
-  if (!isEmployee && (isAdmin || isHR || isDeptManager)) {
-    navItems.push({
-      to: '/workforce',
-      label: 'Workforce Planning',
-      icon: TrendingUp,
-    });
-  }
-
-  if (!isEmployee && (isAdmin || isHR || isDeptManager || checkPerm('employee.view'))) {
-    navItems.push({
-      to: '/employees',
-      label: 'Employees',
-      icon: Users,
-    });
-  }
-
-  if (isEmployee) {
-    navItems.push({
-      to: user?.employee_id ? `/employees/${user.employee_id}` : '/employees/me',
-      label: 'My Profile',
-      icon: Briefcase,
-    });
-  }
-
-  navItems.push(
-    {
-      to: '/attendance',
-      label: 'Attendance',
-      icon: Clock,
-    },
-    {
-      to: '/analytics',
-      label: 'Attendance Analytics',
-      icon: BarChart3,
-    },
-    {
-      to: '/shifts',
-      label: 'Shifts',
-      icon: CalendarDays,
-    },
-    {
-      to: '/overtime',
-      label: 'Overtime',
-      icon: Timer,
-    },
-    {
-      to: '/offices',
-      label: 'Offices & Map',
-      icon: MapPin,
-    },
-    {
-      to: '/leaves',
-      label: 'Leaves',
-      icon: Calendar,
-    },
-    {
-      to: '/holidays',
-      label: 'Holidays',
-      icon: Sun,
+    // People
+    const peopleItems = [];
+    if (!isEmployee && (isAdmin || hasPerm('department.view'))) {
+      peopleItems.push({ to: '/departments', label: 'Departments', icon: Building2 });
     }
-  );
+    if (!isEmployee && (isAdmin || isHR || isDeptManager)) {
+      peopleItems.push({ to: '/workforce', label: 'Workforce Planning', icon: TrendingUp });
+    }
+    if (!isEmployee && (isAdmin || isHR || isDeptManager || hasPerm('employee.view'))) {
+      peopleItems.push({ to: '/employees', label: 'Employees', icon: Users });
+    }
+    if (isEmployee) {
+      peopleItems.push({
+        to: user?.employee_id ? `/employees/${user.employee_id}` : '/employees/me',
+        label: 'My Profile',
+        icon: Briefcase,
+      });
+    }
+    if (peopleItems.length > 0) {
+      groups.push({ id: 'people', label: 'People', items: peopleItems });
+    }
 
-  if (isAdmin || isHR || isDeptManager) {
-    navItems.push({
-      to: '/team-calendar',
-      label: 'Team Calendar',
-      icon: CalendarRange,
-    });
-  }
+    // Time & Attendance
+    const timeItems = [
+      { to: '/attendance', label: 'Attendance', icon: Clock },
+      { to: '/analytics', label: 'Attendance Analytics', icon: BarChart3 },
+      { to: '/shifts', label: 'Shifts', icon: CalendarDays },
+      { to: '/overtime', label: 'Overtime', icon: Timer },
+      { to: '/offices', label: 'Offices & Map', icon: MapPin },
+      { to: '/leaves', label: 'Leaves', icon: Calendar },
+      { to: '/holidays', label: 'Holidays', icon: Sun },
+    ];
+    if (isAdmin || isHR || isDeptManager) {
+      timeItems.push({ to: '/team-calendar', label: 'Team Calendar', icon: CalendarRange });
+    }
+    if (isAdmin || isHR) {
+      timeItems.push({ to: '/working-week', label: 'Working Week', icon: Sliders });
+    }
+    groups.push({ id: 'time', label: 'Time', items: timeItems });
 
-  if (isAdmin || isHR) {
-    navItems.push({
-      to: '/working-week',
-      label: 'Working Week',
-      icon: Sliders,
-    });
-  }
+    // Money
+    const moneyItems = [];
+    if (isAdmin || isHR) {
+      moneyItems.push({ to: '/payroll', label: 'Payroll', icon: DollarSign });
+      moneyItems.push({ to: '/monthly-closing', label: 'Monthly Closing', icon: Lock });
+    }
+    moneyItems.push({ to: '/my-payslips', label: 'My Payslips', icon: FileText });
+    groups.push({ id: 'money', label: 'Money', items: moneyItems });
 
-  if (isAdmin || isHR) {
-    navItems.push({
-      to: '/payroll',
-      label: 'Payroll',
-      icon: DollarSign,
-    });
-    navItems.push({
-      to: '/monthly-closing',
-      label: 'Monthly Closing',
-      icon: Lock,
-    });
-  }
+    // System
+    const systemItems = [];
+    if (isAdmin) {
+      systemItems.push({ to: '/admin/jobs', label: 'Background Jobs', icon: Cpu });
+      systemItems.push({ to: '/employees/deleted', label: 'Deleted Archive', icon: Archive });
+    }
+    if (isAdmin || (isHR && hasPerm('audit.view'))) {
+      systemItems.push({ to: '/audit-logs', label: 'Audit Log', icon: History });
+    }
+    if (systemItems.length > 0) {
+      groups.push({ id: 'system', label: 'System', items: systemItems });
+    }
 
-  navItems.push({
-    to: '/my-payslips',
-    label: 'My Payslips',
-    icon: FileText,
-  });
+    // Security
+    const securityItems = [{ to: '/sessions', label: 'Sessions', icon: Laptop }];
+    if (isAdmin) {
+      securityItems.push({ to: '/security-events', label: 'Events', icon: ShieldAlert });
+    }
+    groups.push({ id: 'security', label: 'Security', items: securityItems });
 
-  if (isAdmin) {
-    navItems.push({
-      to: '/admin/jobs',
-      label: 'Background Jobs',
-      icon: Cpu,
-    });
-    navItems.push({
-      to: '/employees/deleted',
-      label: 'Deleted Archive',
-      icon: Archive,
-    });
-  }
+    return groups;
+  }, [can, isEmployee, isAdmin, isHR, isDeptManager, user]);
 
-  if (isAdmin || (isHR && checkPerm('audit.view'))) {
-    navItems.push({
-      to: '/audit-logs',
-      label: 'Audit Log',
-      icon: History,
-    });
-  }
+  const activeGroupId = useMemo(() => {
+    for (const group of navGroups) {
+      if (group.items.some((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))) {
+        return group.id;
+      }
+    }
+    return null;
+  }, [navGroups, location.pathname]);
 
-  if (isAdmin) {
-    navItems.push({
-      to: '/security-events',
-      label: 'Security Events',
-      icon: ShieldAlert,
-    });
-  }
-
-  navItems.push({
-    to: '/sessions',
-    label: 'Active Sessions',
-    icon: Laptop,
-  });
+  const toggleGroup = (groupId) => {
+    if (groupId === activeGroupId) return; // Keep active group open
+    setClosedGroups((prev) => ({
+      ...prev,
+      [groupId]: !prev[groupId],
+    }));
+  };
 
   return (
     <>
@@ -271,14 +217,14 @@ const Sidebar = () => {
       <header className="sidebar-mobile-header">
         <NavLink to="/dashboard" className="sidebar-mobile-brand" title="Employee Management System">
           <div className="sidebar-brand-mark" aria-hidden="true">
-            <svg 
-              width="18" 
-              height="18" 
-              viewBox="0 0 24 24" 
-              fill="none" 
-              stroke="currentColor" 
-              strokeWidth="2" 
-              strokeLinecap="round" 
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
               strokeLinejoin="round"
             >
               <rect x="2.5" y="6.5" width="19" height="14" rx="2.5" />
@@ -314,22 +260,24 @@ const Sidebar = () => {
       )}
 
       {/* Main Sidebar Navigation */}
-      <aside 
-        className={`sidebar-aside ${isMobileOpen ? 'mobile-open' : ''} ${isDesktopCollapsed ? 'desktop-collapsed' : ''}`}
+      <aside
+        className={`sidebar-aside ${isMobileOpen ? 'mobile-open' : ''} ${
+          isDesktopCollapsed ? 'desktop-collapsed' : ''
+        }`}
         aria-label="Sidebar navigation"
       >
         {/* Brand Header */}
         <div className="sidebar-brand-header">
           <NavLink to="/dashboard" className="sidebar-brand-link" title="Employee Management System">
             <div className="sidebar-brand-mark" aria-hidden="true">
-              <svg 
-                width="18" 
-                height="18" 
-                viewBox="0 0 24 24" 
-                fill="none" 
-                stroke="currentColor" 
-                strokeWidth="2" 
-                strokeLinecap="round" 
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
                 strokeLinejoin="round"
               >
                 <rect x="2.5" y="6.5" width="19" height="14" rx="2.5" />
@@ -374,24 +322,52 @@ const Sidebar = () => {
             savedSidebarScrollTop = e.currentTarget.scrollTop;
           }}
         >
-          <div className="sidebar-group-label">Main Menu</div>
-          
-          <nav className="sidebar-nav">
-            {navItems.map((item) => {
-              const Icon = item.icon;
+          <nav className="sidebar-nav" aria-label="Main navigation">
+            {navGroups.map((group) => {
+              const isActiveGroup = activeGroupId === group.id;
+              const isGroupOpen = isDesktopCollapsed || isActiveGroup || !closedGroups[group.id];
+              const groupListId = `sidebar-group-${group.id}`;
+
               return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  title={isDesktopCollapsed ? item.label : undefined}
-                  className={({ isActive }) =>
-                    isActive ? 'sidebar-nav-link active' : 'sidebar-nav-link'
-                  }
-                  onClick={() => setIsMobileOpen(false)}
-                >
-                  <Icon size={18} className="sidebar-nav-icon" />
-                  <span className="sidebar-nav-label">{item.label}</span>
-                </NavLink>
+                <div key={group.id} className="sidebar-group">
+                  <button
+                    type="button"
+                    className="sidebar-group-toggle"
+                    aria-expanded={isGroupOpen}
+                    aria-controls={groupListId}
+                    onClick={() => toggleGroup(group.id)}
+                    disabled={isActiveGroup}
+                  >
+                    <span className="sidebar-group-label">{group.label}</span>
+                    {!isActiveGroup && (
+                      <span className="sidebar-group-chevron" aria-hidden="true">
+                        {isGroupOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      </span>
+                    )}
+                  </button>
+
+                  {isGroupOpen && (
+                    <div id={groupListId} className="sidebar-group-items">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            title={isDesktopCollapsed ? item.label : undefined}
+                            className={({ isActive }) =>
+                              isActive ? 'sidebar-nav-link active' : 'sidebar-nav-link'
+                            }
+                            onClick={() => setIsMobileOpen(false)}
+                          >
+                            <Icon size={18} className="sidebar-nav-icon" />
+                            <span className="sidebar-nav-label">{item.label}</span>
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </nav>
@@ -404,14 +380,14 @@ const Sidebar = () => {
               {user?.avatar_url ? (
                 <img src={user.avatar_url} alt="" className="sidebar-avatar-img" />
               ) : (
-                <svg 
-                  width="18" 
-                  height="18" 
-                  viewBox="0 0 24 24" 
-                  fill="none" 
-                  stroke="currentColor" 
-                  strokeWidth="2" 
-                  strokeLinecap="round" 
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
                   strokeLinejoin="round"
                 >
                   <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
@@ -426,7 +402,6 @@ const Sidebar = () => {
               <span className="sidebar-user-email" title={user?.email || ''}>
                 {user?.email || ''}
               </span>
-              {/* Accessible role tag for screen readers & tests */}
               <span className="sr-only">{roleBadge.label}</span>
             </div>
           </div>

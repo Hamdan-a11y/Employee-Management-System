@@ -40,7 +40,9 @@ async function migrateSecurity() {
       family_id VARCHAR(64) NOT NULL DEFAULT '',
       device_id VARCHAR(64) NULL,
       ip VARCHAR(45) NULL,
+      location VARCHAR(150) NULL,
       user_agent VARCHAR(512) NULL,
+      last_active_at DATETIME NULL,
       expires_at DATETIME NOT NULL,
       revoked_at DATETIME NULL,
       replaced_by INT NULL,
@@ -61,8 +63,15 @@ async function migrateSecurity() {
   if (!(await columnExists('refresh_tokens', 'ip'))) {
     await pool.query('ALTER TABLE refresh_tokens ADD COLUMN ip VARCHAR(45) NULL');
   }
+  if (!(await columnExists('refresh_tokens', 'location'))) {
+    await pool.query('ALTER TABLE refresh_tokens ADD COLUMN location VARCHAR(150) NULL');
+  }
   if (!(await columnExists('refresh_tokens', 'user_agent'))) {
     await pool.query('ALTER TABLE refresh_tokens ADD COLUMN user_agent VARCHAR(512) NULL');
+  }
+  if (!(await columnExists('refresh_tokens', 'last_active_at'))) {
+    await pool.query('ALTER TABLE refresh_tokens ADD COLUMN last_active_at DATETIME NULL');
+    await pool.query('UPDATE refresh_tokens SET last_active_at = created_at WHERE last_active_at IS NULL');
   }
   if (!(await columnExists('refresh_tokens', 'revoked_at'))) {
     await pool.query('ALTER TABLE refresh_tokens ADD COLUMN revoked_at DATETIME NULL');

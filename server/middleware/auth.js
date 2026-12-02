@@ -1,8 +1,54 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const pool = require('../db');
-const { getAccessTokenFromReq } = require('../utils/cookies');
+const { getAccessTokenFromReq, getRefreshTokenFromReq } = require('../utils/cookies');
 const { getPermissionsForRole } = require('../config/permissions');
-const { logSecurityEvent } = require('../services/securityService');
+const { logSecurityEvent, DEVICE_COOKIE_NAME } = require('../services/securityService');
+
+const LAST_ACTIVE_THROTTLE_MS = 5 * 60 * 1000;
+const lastActiveCache = new Map();
+
+function touchSessionLastActive(req, userId) {
+  try {
+    const rawRefreshToken = getRefreshTokenFromReq(req);
+    const deviceId = req.cookies?.[DEVICE_COOKIE_NAME] || req.headers?.['x-device-id'] || null;
+    if (!rawRefreshToken && !deviceId) return;
+
+    const tokenHash = rawRefreshToken
+      ? crypto.createHash('sha256').update(rawRefreshToken).digest('hex')
+      : null;
+    const cacheKey = tokenHash || `${userId}:${deviceId}`;
+    const now = Date.now();
+    const lastUpdated = lastActiveCache.get(cacheKey);
+    if (lastUpdated && now - lastUpdated < LAST_ACTIVE_THROTTLE_MS) {
+      return;
+    }
+
+    if (lastActiveCache.size >= 2000) {
+      const oldestKey = lastActiveCache.keys().next().value;
+      lastActiveCache.delete(oldestKey);
+    }
+    lastActiveCache.set(cacheKey, now);
+
+    if (tokenHash) {
+      pool
+        .query(
+          'UPDATE refresh_tokens SET last_active_at = NOW() WHERE token_hash = ? AND revoked_at IS NULL',
+          [tokenHash]
+        )
+        .catch(() => {});
+    } else if (deviceId) {
+      pool
+        .query(
+          'UPDATE refresh_tokens SET last_active_at = NOW() WHERE user_id = ? AND device_id = ? AND revoked_at IS NULL',
+          [userId, deviceId]
+        )
+        .catch(() => {});
+    }
+  } catch {
+    // Non-blocking activity tracking
+  }
+}
 
 const authenticateToken = async (req, res, next) => {
   // Read token from HttpOnly cookie first, then fallback to header
@@ -72,6 +118,7 @@ const authenticateToken = async (req, res, next) => {
       permissions: getPermissionsForRole(user.role || 'employee'),
     };
 
+    touchSessionLastActive(req, user.id);
     next();
   } catch (error) {
     if (error.name === 'TokenExpiredError') {

@@ -50,9 +50,11 @@ const isProduction = config.isProduction;
 // Disable X-Powered-By header
 app.disable('x-powered-by');
 
-// Production reverse proxy trust & HTTPS enforcement
+// Trust reverse proxy headers (Vercel / load balancers) so req.ip uses x-forwarded-for
+app.set('trust proxy', true);
+
+// Production HTTPS enforcement
 if (isProduction) {
-  app.set('trust proxy', 1);
   app.use((req, res, next) => {
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
       return next();

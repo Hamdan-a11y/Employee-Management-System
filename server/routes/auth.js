@@ -19,9 +19,12 @@ const {
 const { generateCsrfToken } = require('../middleware/csrf');
 const { isAllowedOrigin } = require('../utils/corsOrigins');
 const {
+  DEVICE_COOKIE_NAME,
   getRequestMeta,
   logSecurityEvent,
   checkAndNotifyNewDevice,
+  lookupIpLocation,
+  classifyUserAgent,
 } = require('../services/securityService');
 const { ensureSecuritySchema } = require('../migrate_security');
 
@@ -69,9 +72,32 @@ const issueAuthSession = async (user, req, res, { familyId = null, checkNewDevic
   }
 
   const { ip, userAgent, deviceId } = getRequestMeta(req, res);
+  const location = await lookupIpLocation(ip);
 
   if (checkNewDevice) {
     await checkAndNotifyNewDevice({ userId, ip, userAgent, deviceId });
+  }
+
+  // Prevent duplicate active sessions for the same device + user agent on fresh login
+  if (!familyId && userAgent) {
+    const hadExplicitDeviceId = Boolean(
+      req?.cookies?.[DEVICE_COOKIE_NAME] || req?.headers?.['x-device-id']
+    );
+    if (hadExplicitDeviceId && deviceId) {
+      await pool.query(
+        `UPDATE refresh_tokens
+         SET revoked_at = NOW()
+         WHERE user_id = ? AND device_id = ? AND user_agent = ? AND revoked_at IS NULL`,
+        [userId, deviceId, userAgent]
+      );
+    } else {
+      await pool.query(
+        `UPDATE refresh_tokens
+         SET revoked_at = NOW()
+         WHERE user_id = ? AND user_agent = ? AND (ip = ? OR (? IS NULL AND ip IS NULL)) AND revoked_at IS NULL`,
+        [userId, userAgent, ip, ip]
+      );
+    }
   }
 
   // 1. Access Token (15 min)
@@ -95,8 +121,8 @@ const issueAuthSession = async (user, req, res, { familyId = null, checkNewDevic
   const effectiveFamilyId = familyId || crypto.randomUUID();
 
   const [rtResult] = await pool.query(
-    'INSERT INTO refresh_tokens (user_id, token_hash, family_id, device_id, ip, user_agent, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [userId, refreshTokenHash, effectiveFamilyId, deviceId, ip, userAgent, refreshExpiresAt]
+    'INSERT INTO refresh_tokens (user_id, token_hash, family_id, device_id, ip, location, user_agent, last_active_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?)',
+    [userId, refreshTokenHash, effectiveFamilyId, deviceId, ip, location, userAgent, refreshExpiresAt]
   );
 
   // 3. CSRF Token
@@ -464,23 +490,47 @@ router.get('/sessions', authenticateToken, async (req, res) => {
       : null;
 
     const [sessions] = await pool.query(
-      `SELECT id, device_id, ip, user_agent, created_at, expires_at, token_hash
+      `SELECT id, device_id, ip, location, user_agent, created_at,
+              COALESCE(last_active_at, created_at) AS last_active_at,
+              expires_at, token_hash
        FROM refresh_tokens
        WHERE user_id = ? AND revoked_at IS NULL AND expires_at > NOW()
-       ORDER BY created_at DESC`,
+       ORDER BY COALESCE(last_active_at, created_at) DESC`,
       [req.user.id]
     );
 
+    const currentSession = sessions.find((s) => Boolean(currentHash && s.token_hash === currentHash));
+    const currentLocationKey = currentSession
+      ? (currentSession.location || currentSession.ip || '')
+      : '';
+
     res.json({
-      sessions: sessions.map((s) => ({
-        id: s.id,
-        device_id: s.device_id,
-        ip: s.ip,
-        user_agent: s.user_agent,
-        created_at: s.created_at,
-        expires_at: s.expires_at,
-        is_current: Boolean(currentHash && s.token_hash === currentHash),
-      })),
+      sessions: sessions.map((s) => {
+        const isCurrent = Boolean(currentHash && s.token_hash === currentHash);
+        const { deviceLabel, deviceType } = classifyUserAgent(s.user_agent);
+        const sessionLocationKey = s.location || s.ip || '';
+        const isNewLocation = Boolean(
+          !isCurrent &&
+          currentLocationKey &&
+          sessionLocationKey &&
+          sessionLocationKey !== currentLocationKey
+        );
+
+        return {
+          id: s.id,
+          device_id: s.device_id,
+          ip: s.ip,
+          location: s.location || null,
+          user_agent: s.user_agent,
+          deviceLabel,
+          deviceType,
+          created_at: s.created_at,
+          last_active_at: s.last_active_at,
+          expires_at: s.expires_at,
+          is_current: isCurrent,
+          isNewLocation,
+        };
+      }),
     });
   } catch (error) {
     res.status(500).json({ message: 'Failed to load active sessions.' });
